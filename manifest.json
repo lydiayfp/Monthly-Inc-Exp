@@ -1,26 +1,14 @@
 {
   "name": "Kakeibo — Money Journal",
   "short_name": "Kakeibo",
-  "description": "Personal expense tracker using the Japanese Kakeibo budgeting method",
+  "description": "Personal expense tracker using the Kakeibo budgeting method",
   "start_url": "./index.html",
   "display": "standalone",
-  "background_color": "#0a0a0f",
-  "theme_color": "#0a0a0f",
+  "background_color": "#f5efe6",
+  "theme_color": "#f5efe6",
   "orientation": "portrait",
   "icons": [
-    {
-      "src": "icon-192.png",
-      "sizes": "192x192",
-      "type": "image/png",
-      "purpose": "any maskable"
-    },
-    {
-      "src": "icon-512.png",
-      "sizes": "512x512",
-      "type": "image/png",
-      "purpose": "any maskable"
-    }
-  ],
-  "categories": ["finance", "productivity"],
-  "lang": "en-SG"
+    {"src":"icon-192.png","sizes":"192x192","type":"image/png","purpose":"any maskable"},
+    {"src":"icon-512.png","sizes":"512x512","type":"image/png","purpose":"any maskable"}
+  ]
 }
