@@ -1,7 +1,7 @@
 {
   "name": "Kakeibo — Money Journal",
   "short_name": "Kakeibo",
-  "description": "Personal expense tracker using the Kakeibo budgeting method",
+  "description": "Personal Kakeibo finance tracker — champagne theme",
   "start_url": "./index.html",
   "display": "standalone",
   "background_color": "#f5efe6",
