@@ -416,15 +416,13 @@ input,select,textarea{font-family:var(--fn)}
       <div class="s-ttl">Period</div>
       <div class="ac-ctrl">
         <div class="seg">
-          <button class="segb on" id="acM" onclick="setAcMode('month')">Monthly</button>
-          <button class="segb" id="acA" onclick="setAcMode('accum')">Accumulated</button>
+          <button class="segb on" id="acBtnM" onclick="setAcMode('month')">Monthly</button>
+          <button class="segb" id="acBtnA" onclick="setAcMode('accum')">Accumulated</button>
         </div>
-        <select class="sel" id="acY1"></select>
-        <select class="sel" id="acM1"></select>
-        <span id="acToLbl" style="font-size:11px;color:var(--t3);display:none">to</span>
-        <select class="sel" id="acY2" style="display:none"></select>
-        <select class="sel" id="acM2" style="display:none"></select>
+        <select class="sel" id="acYear"></select>
+        <select class="sel" id="acMon"></select>
       </div>
+      <div style="font-size:10.5px;color:var(--t3);font-family:var(--fm);padding:3px 2px 8px" id="acLblRow">—</div>
       <div class="ac-stat-g">
         <div class="ac-stat"><div class="ac-sl">Income</div><div class="ac-sv pos" id="acInc">0.00</div></div>
         <div class="ac-stat"><div class="ac-sl">Expenses</div><div class="ac-sv neg" id="acExp">0.00</div></div>
@@ -457,20 +455,14 @@ input,select,textarea{font-family:var(--fn)}
       </div>
       <div class="card" style="overflow:auto">
         <table class="nt" id="ntTbl">
-          <thead><tr><th>Month</th><th>Income</th><th>Expense</th><th>Net</th><th>Cum. Net</th></tr></thead>
+          <thead><tr><th>Month</th><th>Income</th><th>Expense</th><th>Net</th><th>Exp/Inc%</th></tr></thead>
           <tbody id="ntBody"></tbody>
           <tfoot><tr id="ntFoot"><td colspan="5" style="padding:7px 8px;font-size:10.5px;color:var(--t3);text-align:center;font-style:italic;font-family:var(--fn)">Full year summary</td></tr></tfoot>
         </table>
       </div>
     </div>
     <div class="s" style="padding-top:13px;padding-bottom:72px">
-      <div class="s-ttl">Spending by Category</div>
-      <div class="dr">
-        <div class="dr-lbl">Year</div>
-        <select class="sel" id="cbYearSel" onchange="renderCatBars()"></select>
-        <div class="dr-lbl">Month</div>
-        <select class="sel" id="cbMonthSel" onchange="renderCatBars()"></select>
-      </div>
+      <div class="s-ttl">Spending by Category <span style="font-size:9.5px;color:var(--t3);font-family:var(--fm);font-weight:400">— follows period above</span></div>
       <div class="card" style="padding:12px 11px"><div id="catBars"></div></div>
     </div>
   </div>
@@ -521,7 +513,7 @@ input,select,textarea{font-family:var(--fn)}
         </div>
       </div>
     </div>
-    <div style="text-align:center;padding:18px;font-family:var(--fs);font-style:italic;font-size:11.5px;color:var(--t3)">家計簿 · Your personal money journal · v6.0</div>
+    <div style="text-align:center;padding:18px;font-family:var(--fs);font-style:italic;font-size:11.5px;color:var(--t3)">家計簿 · Your personal money journal · v7.0</div>
   </div>
 
 </div><!-- /content -->
@@ -672,7 +664,7 @@ input,select,textarea{font-family:var(--fn)}
    SERVICE WORKER — CACHE-BUSTING (inline, no external file)
    Uses channel messaging to force-refresh cached pages
 ═══════════════════════════════════════════════════ */
-const SW_VERSION = 'kakeibo-v6.0';
+const SW_VERSION = 'kakeibo-v7.0';
 if ('serviceWorker' in navigator) {
   navigator.serviceWorker.register('sw.js').then(reg => {
     // When a new SW is found, skip waiting and reload
@@ -792,7 +784,8 @@ function ytdE() { return DB.transactions.filter(t=>ytdMs().includes(mk(t.date)))
 function ytdI() { return DB.income.filter(t=>ytdMs().includes(mk(t.date))).reduce((s,i)=>s+i.amount,0); }
 
 function getBudget(monthKey) {
-  if (DB.budgetsByMonth&&DB.budgetsByMonth[monthKey]) return DB.budgetsByMonth[monthKey];
+  const bm=DB.budgetsByMonth&&DB.budgetsByMonth[monthKey];
+  if(bm){const{_cats,...clean}=bm; return clean;} // strip per-cat data
   return DB.budgets||DEF_BGT;
 }
 
@@ -1066,27 +1059,61 @@ function openBudgetEdit(){
   renderBudgetEditBody(msel.value||selMonth);
 }
 function renderBudgetEditBody(mKey){
-  const bgt=getBudget(mKey);
+  if(!DB.budgetsByMonth) DB.budgetsByMonth={};
+  const existing=DB.budgetsByMonth[mKey]||{};
+  const catBgts=existing._cats||{};
   const body=document.getElementById('budEditBody');
-  body.innerHTML=['needs','wants','cult','unex'].map(t=>`
-    <div class="be-row">
-      <div class="be-dot" style="background:${KC[t]}"></div>
-      <div class="be-lbl">${{needs:'🏠 Needs',wants:'✨ Wants',cult:'📚 Culture',unex:'⚡ Unexpected'}[t]}</div>
-      <input class="be-inp" id="bi_${t}" type="number" inputmode="decimal" value="${bgt[t]||''}" placeholder="0.00"/>
-    </div>`).join('');
+  const kkMeta={needs:{lbl:'🏠 Needs',c:'#3d6b5f'},wants:{lbl:'✨ Wants',c:'#a0521a'},cult:{lbl:'📚 Culture',c:'#5f4a8f'},unex:{lbl:'⚡ Unexpected',c:'#8a6a18'}};
+  let html='';
+  ['needs','wants','cult','unex'].forEach(t=>{
+    const cats=DB.expCats.filter(cc=>cc.type===t);
+    const sumV=cats.reduce((s,cc)=>s+(parseFloat(catBgts[cc.id])||0),0);
+    html+=`<div class="bd-kk-hdr"><div class="bd-kk-dot" style="background:${kkMeta[t].c}"></div><div class="bd-kk-ttl">${kkMeta[t].lbl}</div><div class="bd-kk-sum" id="kksum_${t}">S$ ${N2(sumV)}</div></div>`;
+    cats.forEach(cat=>{
+      html+=`<div class="bd-cat-row"><div class="bd-cat-name">${esc(cat.name)}</div><input class="bd-cat-inp" id="bc_${cat.id}" type="number" inputmode="decimal" value="${catBgts[cat.id]||''}" placeholder="0.00" oninput="recalcKkSum('${t}')"/></div>`;
+    });
+    if(!cats.length) html+=`<div style="padding:4px 0 4px 15px;font-size:11px;color:var(--t3)">No categories yet</div>`;
+  });
+  body.innerHTML=html;
+  updateBudgetKkTotals();
 }
+
+function recalcKkSum(t){
+  const cats=DB.expCats.filter(cc=>cc.type===t);
+  const sum=cats.reduce((s,cc)=>{const el=document.getElementById('bc_'+cc.id);return s+(el?parseFloat(el.value)||0:0);},0);
+  const el=document.getElementById('kksum_'+t); if(el)el.textContent='S$ '+N2(sum);
+  updateBudgetKkTotals();
+}
+function updateBudgetKkTotals(){
+  const kkMeta={needs:{lbl:'🏠 Needs',c:'#3d6b5f'},wants:{lbl:'✨ Wants',c:'#a0521a'},cult:{lbl:'📚 Culture',c:'#5f4a8f'},unex:{lbl:'⚡ Unexpected',c:'#8a6a18'}};
+  const container=document.getElementById('budKkTotals'); if(!container)return;
+  container.innerHTML=['needs','wants','cult','unex'].map(t=>{
+    const cats=DB.expCats.filter(cc=>cc.type===t);
+    const sum=cats.reduce((s,cc)=>{const el=document.getElementById('bc_'+cc.id);return s+(el?parseFloat(el.value)||0:0);},0);
+    return`<div class="kk-tot-card"><div class="kk-tot-lbl" style="color:${kkMeta[t].c}">${kkMeta[t].lbl}</div><div class="kk-tot-val">${N2(sum)}</div></div>`;
+  }).join('');
+}
+
+
 function saveBudget(){
   const msel=document.getElementById('budMSel');
   const mKey=msel?msel.value:selMonth;
   if(!DB.budgetsByMonth) DB.budgetsByMonth={};
-  DB.budgetsByMonth[mKey]={};
-  ['needs','wants','cult','unex'].forEach(t=>{
-    DB.budgetsByMonth[mKey][t]=parseFloat(document.getElementById('bi_'+t).value)||0;
+  const catBgts={};
+  DB.expCats.forEach(cat=>{
+    const el=document.getElementById('bc_'+cat.id);
+    if(el) catBgts[cat.id]=parseFloat(el.value)||0;
   });
-  DB.budgets=DB.budgetsByMonth[mKey];
+  const kkTotals={};
+  ['needs','wants','cult','unex'].forEach(t=>{
+    kkTotals[t]=DB.expCats.filter(cc=>cc.type===t).reduce((s,cc)=>s+(catBgts[cc.id]||0),0);
+  });
+  DB.budgetsByMonth[mKey]={...kkTotals,_cats:catBgts};
+  DB.budgets={...kkTotals};
   saveDB(); closeSheet('budgetEditSh');
   renderBudget(); toast('✓ Budget saved for '+mlbl(mKey),'ok');
 }
+
 
 /* ═══════════════════════════════════════════════════
    ANALYTICS PAGE
@@ -1094,53 +1121,57 @@ function saveBudget(){
 function renderAnalytics(){
   buildAcSelectors();
   updateAcCharts();
-  buildYMSels('ntYearSel',null,selMonth,renderNetTable);
-  // For net table we don't need a month sel - handled inside
-  const ntYSel=document.getElementById('ntYearSel');
-  if(ntYSel) ntYSel.onchange=renderNetTable;
+  buildNtYearSel();
   renderNetTable();
-  buildYMSels('cbYearSel','cbMonthSel',selMonth,renderCatBars);
-  renderCatBars();
 }
 
 function setAcMode(m){
   acMode=m;
-  document.getElementById('acM').classList.toggle('on',m==='month');
-  document.getElementById('acA').classList.toggle('on',m==='accum');
-  ['acY2','acM2','acToLbl'].forEach(id=>{ const el=document.getElementById(id); if(el)el.style.display=m==='accum'?'':'none'; });
+  document.getElementById('acBtnM').classList.toggle('on',m==='month');
+  document.getElementById('acBtnA').classList.toggle('on',m==='accum');
   updateAcCharts();
 }
 
 function buildAcSelectors(){
-  const yrs=allYears(); const ms=allMonths(); ensureSel();
-  const curY=yr(selMonth); const curM=selMonth;
-  ['acY1','acY2'].forEach(id=>{
-    const el=document.getElementById(id); if(!el)return;
-    el.innerHTML=yrs.map(y=>`<option value="${y}"${y===curY?' selected':''}>${y}</option>`).join('');
-    el.onchange=updateAcCharts;
-  });
-  function fillMs(yid,mid,defM){
-    const ySel=document.getElementById(yid),mSel=document.getElementById(mid); if(!ySel||!mSel)return;
-    const ms2=monthsForYear(ySel.value);
-    mSel.innerHTML=ms2.map(m=>`<option value="${m}"${m===defM?' selected':''}>${mlbl(m)}</option>`).join('')||`<option value="${ySel.value}-01">No data</option>`;
-    mSel.onchange=updateAcCharts;
+  const yrs=allYears(); ensureSel();
+  const curY=yr(selMonth), curM=selMonth;
+  const ySel=document.getElementById('acYear');
+  const mSel=document.getElementById('acMon');
+  if(!ySel||!mSel)return;
+  ySel.innerHTML=yrs.map(y=>`<option value="${y}"${y===curY?' selected':''}>${y}</option>`).join('');
+  function fillMons(){
+    const y2=ySel.value, ms2=monthsForYear(y2);
+    const prev=mSel.value;
+    mSel.innerHTML=ms2.map(m=>`<option value="${m}"${m===(prev||curM)?' selected':''}>${mlbl(m)}</option>`).join('')||`<option value="${y2}-01">No data</option>`;
+    mSel.onchange=()=>updateAcCharts();
   }
-  fillMs('acY1','acM1',curM);
-  fillMs('acY2','acM2',ms[Math.floor(ms.length/2)]||curM);
+  ySel.onchange=()=>{fillMons();updateAcCharts();};
+  fillMons();
 }
 
+
+function getAcMonth(){ return document.getElementById('acMon')?.value||selMonth; }
+
 function getAcData(){
-  const m1=document.getElementById('acM1')?.value||selMonth;
+  const m=getAcMonth();
+  const selY=yr(m);
   if(acMode==='month'){
-    return {txns:DB.transactions.filter(t=>mk(t.date)===m1), incs:DB.income.filter(t=>mk(t.date)===m1), lbl:mlbl(m1)};
+    return{txns:DB.transactions.filter(t=>mk(t.date)===m),incs:DB.income.filter(t=>mk(t.date)===m),lbl:mlbl(m)};
   }
-  const m2=document.getElementById('acM2')?.value||m1;
-  const [lo,hi]=[m1,m2].sort();
-  return {txns:DB.transactions.filter(t=>mk(t.date)>=lo&&mk(t.date)<=hi), incs:DB.income.filter(t=>mk(t.date)>=lo&&mk(t.date)<=hi), lbl:`${mlbl(lo)} → ${mlbl(hi)}`};
+  // Accumulated: Jan of selected year → selected month
+  const lo=`${selY}-01`, hi=m;
+  return{
+    txns:DB.transactions.filter(t=>yr(t.date)===selY&&mk(t.date)>=lo&&mk(t.date)<=hi),
+    incs:DB.income.filter(t=>yr(t.date)===selY&&mk(t.date)>=lo&&mk(t.date)<=hi),
+    lbl:`Jan ${selY} → ${mlbl(m)}`
+  };
 }
+
 
 function updateAcCharts(){
   const {txns,incs,lbl}=getAcData();
+  const lblRow=document.getElementById('acLblRow');
+  if(lblRow) lblRow.textContent=acMode==='month'?`Monthly: ${lbl}`:`Accumulated: ${lbl}`;
   const tE=txns.reduce((s,t)=>s+t.amount,0);
   const tI=incs.reduce((s,i)=>s+i.amount,0);
   const net=tI-tE;
@@ -1149,18 +1180,17 @@ function updateAcCharts(){
   const nEl=document.getElementById('acNet');
   nEl.textContent=(net<0?'−':'')+N2(Math.abs(net));
   nEl.className='ac-sv '+(net>=0?'pos':'neg');
-  // Expense pie by KK type
   const kk={needs:{v:0,n:'🏠 Needs',c:'#3d6b5f'},wants:{v:0,n:'✨ Wants',c:'#a0521a'},cult:{v:0,n:'📚 Culture',c:'#5f4a8f'},unex:{v:0,n:'⚡ Unexpected',c:'#8a6a18'}};
-  txns.forEach(t=>{const c=EC(t.catId);if(c&&kk[c.type])kk[c.type].v+=t.amount;});
+  txns.forEach(t=>{const cc=EC(t.catId);if(cc&&kk[cc.type])kk[cc.type].v+=t.amount;});
   const ePie=Object.values(kk).filter(d=>d.v>0).map(d=>({name:d.n,value:d.v,color:d.c}));
   drawPie('ePieSvg','ePieLgnd','ePieCtr',ePie,fS(tE),'Expenses');
-  // Income pie by category
-  const iCats={};
-  const ICLRS=['#256b47','#185880','#5a6e1e','#5a3a7a','#6e3a1a','#1a5e6e'];
-  incs.forEach(i=>{const c=IC(i.catId);const n=c?c.name:'Other';if(!iCats[n])iCats[n]=0;iCats[n]+=i.amount;});
+  const iCats={},ICLRS=['#256b47','#185880','#5a6e1e','#5a3a7a','#6e3a1a','#1a5e6e'];
+  incs.forEach(i=>{const cc=IC(i.catId);const n=cc?cc.name:'Other';if(!iCats[n])iCats[n]=0;iCats[n]+=i.amount;});
   const iPie=Object.entries(iCats).sort((a,b)=>b[1]-a[1]).map(([n,v],i)=>({name:n,value:v,color:ICLRS[i%ICLRS.length]}));
   drawPie('iPieSvg','iPieLgnd','iPieCtr',iPie,fS(tI),'Income');
+  renderCatBarsFromData(txns);
 }
+
 
 function drawPie(svgId,lgndId,ctrId,data,centerAmt,centerLbl){
   const svg=document.getElementById(svgId),lg=document.getElementById(lgndId),ct=document.getElementById(ctrId);
@@ -1195,34 +1225,63 @@ function drawPie(svgId,lgndId,ctrId,data,centerAmt,centerLbl){
     </div>`).join('');
 }
 
+function buildNtYearSel(){
+  const yrs=allYears(); ensureSel();
+  const sel=document.getElementById('ntYearSel'); if(!sel)return;
+  const curY=yr(selMonth);
+  if(!sel.innerHTML||sel.innerHTML.indexOf(curY)===-1){
+    sel.innerHTML=yrs.map(y=>`<option value="${y}"${y===curY?' selected':''}>${y}</option>`).join('');
+  }
+  sel.onchange=renderNetTable;
+}
+
 function renderNetTable(){
   const ntYSel=document.getElementById('ntYearSel');
   const y=ntYSel?ntYSel.value:(new Date().getFullYear().toString());
-  const ms=monthsForYear(y).slice().sort(); // Jan→Dec
+  const ms=monthsForYear(y);
   const tbody=document.getElementById('ntBody'); if(!tbody)return;
   tbody.innerHTML='';
-  let cumNet=0;
-  ms.forEach(m=>{
+  // Show all months in this year that have data, plus current month
+  const dataMs=new Set(ms);
+  const curMo=selMonth.startsWith(y)?selMonth:null;
+  if(curMo) dataMs.add(curMo);
+  const displayMs=[...dataMs].sort();
+  displayMs.forEach(m=>{
     const exp=DB.transactions.filter(t=>mk(t.date)===m).reduce((s,t)=>s+t.amount,0);
     const inc=DB.income.filter(t=>mk(t.date)===m).reduce((s,t)=>s+t.amount,0);
-    const net=inc-exp; cumNet+=net;
+    const net=inc-exp;
+    const pct=inc>0?(exp/inc*100):null;
+    const pctStr=pct!==null?pct.toFixed(2)+'%':'—';
+    const pctCls=pct!==null?(pct>100?'neg':pct<85?'pos':''):'' ;
     const tr=document.createElement('tr');
     if(m===selMonth) tr.className='hi';
-    tr.innerHTML=`<td>${mlbl(m)}</td><td class="pos">${N2(inc)}</td><td class="${exp?'neg':''}">${N2(exp)}</td><td class="${net>=0?'pos':'neg'}">${net<0?'−':''}${N2(Math.abs(net))}</td><td class="${cumNet>=0?'pos':'neg'}">${cumNet<0?'−':''}${N2(Math.abs(cumNet))}</td>`;
+    tr.innerHTML=`<td>${mlbl(m)}</td><td class="pos">${N2(inc)}</td><td class="${exp>0?'neg':''}">${N2(exp)}</td><td class="${net>=0?'pos':'neg'}">${net<0?'−':''}${N2(Math.abs(net))}</td><td class="${pctCls}">${pctStr}</td>`;
     tbody.appendChild(tr);
   });
-  // Year total row
   const yExp=DB.transactions.filter(t=>yr(t.date)===y).reduce((s,t)=>s+t.amount,0);
   const yInc=DB.income.filter(t=>yr(t.date)===y).reduce((s,t)=>s+t.amount,0);
   const yNet=yInc-yExp;
+  const yPct=yInc>0?(yExp/yInc*100):null;
   const fr=document.getElementById('ntFoot'); if(fr){
-    fr.innerHTML=`<td><strong>${y} Total</strong></td><td class="pos"><strong>${N2(yInc)}</strong></td><td class="neg"><strong>${N2(yExp)}</strong></td><td class="${yNet>=0?'pos':'neg'}"><strong>${yNet<0?'−':''}${N2(Math.abs(yNet))}</strong></td><td class="${yNet>=0?'pos':'neg'}"><strong>${yNet<0?'−':''}${N2(Math.abs(yNet))}</strong></td>`;
+    fr.innerHTML=`<td><strong>${y} Total</strong></td><td class="pos"><strong>${N2(yInc)}</strong></td><td class="neg"><strong>${N2(yExp)}</strong></td><td class="${yNet>=0?'pos':'neg'}"><strong>${yNet<0?'−':''}${N2(Math.abs(yNet))}</strong></td><td class="${yPct!==null&&yPct>100?'neg':'pos'}"><strong>${yPct!==null?yPct.toFixed(2)+'%':'—'}</strong></td>`;
   }
 }
 
-function renderCatBars(){
-  const m=getSelMonth('cbYearSel','cbMonthSel')||selMonth;
+
+function renderCatBarsFromData(txns){
   const cats={};
+  (txns||[]).forEach(t=>{const c2=EC(t.catId);const n=c2?c2.name:'Other';cats[n]=(cats[n]||0)+t.amount;});
+  const el=document.getElementById('catBars'); if(!el)return;
+  const sorted=Object.entries(cats).sort((a,b)=>b[1]-a[1]).slice(0,12);
+  const max=sorted.length?sorted[0][1]:1;
+  const total=sorted.reduce((s,[,v])=>s+v,0);
+  if(!sorted.length){el.innerHTML='<div style="color:var(--t3);font-size:12px;padding:4px">No expense data for this period</div>';return;}
+  el.innerHTML=sorted.map(([n,v])=>{
+    const pct=total>0?(v/total*100).toFixed(1):'0.0';
+    return`<div class="br-row"><div class="br-l">${esc(n)}</div><div class="br-tr"><div class="br-f" style="width:${(v/max*100).toFixed(1)}%;background:var(--wants)"></div></div><div class="br-v">${N2(v)}<span style="color:var(--t3);font-size:9.5px;margin-left:3px">${pct}%</span></div></div>`;
+  }).join('');
+}
+function renderCatBars(){renderCatBarsFromData(getAcData().txns);};
   DB.transactions.filter(t=>mk(t.date)===m).forEach(t=>{
     const c=EC(t.catId);const n=c?c.name:'Other';cats[n]=(cats[n]||0)+t.amount;
   });

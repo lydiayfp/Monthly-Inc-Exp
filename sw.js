@@ -3,7 +3,7 @@
    Only the app shell (HTML/fonts) is cached. Bumping CACHE_NAME
    forces all old caches to be deleted and the new app to load.
 */
-const CACHE_NAME = 'kakeibo-shell-v6';
+const CACHE_NAME = 'kakeibo-shell-v7';
 const SHELL = ['./index.html'];
 
 // ── Install: cache new shell immediately ──
